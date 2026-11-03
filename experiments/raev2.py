@@ -339,6 +339,18 @@ def run(args):
             dict(contract=contract, initial=initial, baseline=reference),
             output / "initial.json",
         )
+        best = dict(step=0, **averages(initial))
+        save_cache(
+            dict(
+                contract=contract,
+                step=0,
+                trainable_state=trainable_state(model),
+                validation=initial,
+                elapsed_seconds=0.0,
+                history=[],
+            ),
+            output / "best.pt",
+        )
         print(f"Initial: {averages(initial)}; v0.2: {averages(reference)}", flush=True)
     crops = crop_targets(training)
     started = time.monotonic()

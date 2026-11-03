@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -15,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def run(args):
+    if not math.isfinite(args.hours) or not 0 < args.hours <= 10:
+        raise ValueError("Use a positive queue budget of at most ten hours.")
     output = ROOT / "artifacts/extended"
     output.mkdir(parents=True, exist_ok=True)
     state_path = output / "queue.json"
@@ -336,6 +339,22 @@ def evaluate(args):
             wrong_control_geometry_matched=False,
             selected_step=checkpoint["step"],
         )
+        selection = json.loads((directory / "comparison.json").read_text())
+        cohorts = {}
+        for name, start, end in (
+            ("original-imagenette", 0, 512),
+            ("new-caltech-validation", 512, 1024),
+        ):
+            cohorts[name] = {}
+            for model_name in ("baseline", "adapted"):
+                errors = selection[model_name]["per_example"]
+                cohort = {
+                    metric: sum(values[start:end]) / (end - start)
+                    for metric, values in errors.items()
+                }
+                cohort["score"] = cohort["raw_l1"] + 0.5 * cohort["lpips"]
+                cohorts[name][model_name] = cohort
+        result["checkpoint_selection_cohorts"] = cohorts
         save_json(result, evaluation / "summary.json")
         results.append(result)
         del model, perceptual, checkpoint
