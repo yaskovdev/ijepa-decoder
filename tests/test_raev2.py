@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -5,8 +6,10 @@ from unittest.mock import patch
 
 import torch
 from torch import nn
+from safetensors.torch import save_file
 
 from experiments import raev2
+from experiments.export_native import export
 from experiments.extended_data import merge
 from experiments.raev2 import (
     NativeRefiner,
@@ -15,6 +18,8 @@ from experiments.raev2 import (
     trainable_state,
 )
 from ijepa_decoder.data import pixel_hash
+from ijepa_decoder.io import file_sha256
+from ijepa_decoder.model import NativeDecoder, initialization_spec, load_decoder
 
 
 class FakeDecoder(nn.Module):
@@ -32,6 +37,67 @@ class FakeDecoder(nn.Module):
 
 
 class RAEAdaptationTests(unittest.TestCase):
+    def test_native_export_preserves_adaptation_and_does_not_replace_initializer(self):
+        torch.set_num_threads(2)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            baseline = root / "baseline"
+            baseline.mkdir()
+            native = NativeDecoder(
+                8,
+                (7, 7),
+                dict(
+                    decoder_hidden_size=24,
+                    decoder_num_hidden_layers=1,
+                    decoder_num_attention_heads=4,
+                    decoder_intermediate_size=48,
+                ),
+            )
+            spec = dict(
+                feature_dim=8,
+                shape=[7, 7],
+                target_normalization="layer_norm_patch_tokens",
+                output="native_rgb_patch14_fixed_imagenet",
+            )
+            save_file(native.state_dict(), str(baseline / "model.safetensors"))
+            (baseline / "config.json").write_text(
+                json.dumps(
+                    dict(
+                        config=native.config.to_dict(),
+                        input_spec=spec,
+                        initialization=initialization_spec(),
+                        feature_source="mixed",
+                    )
+                )
+            )
+            digest = file_sha256(baseline / "model.safetensors")
+            wrapped = NativeRefiner(native, refine=False)
+            with torch.no_grad():
+                native.decoder.decoder_pred.bias.add_(0.17)
+            torch.save(
+                dict(
+                    contract=dict(
+                        architecture="native-control",
+                        baseline_sha256=digest,
+                        conditioning=spec,
+                    ),
+                    trainable_state=trainable_state(wrapped),
+                    step=10,
+                    validation={},
+                    history=[],
+                ),
+                root / "best.pt",
+            )
+            export(baseline, root / "best.pt", root / "export")
+            restored, _ = load_decoder(root / "export", "cpu")
+            tokens, boxes = torch.randn(1, 49, 8), torch.tensor([[28, 14, 126, 112]])
+            torch.testing.assert_close(
+                restored(tokens, boxes), native(tokens, boxes), atol=0, rtol=0
+            )
+            self.assertEqual(file_sha256(baseline / "model.safetensors"), digest)
+            with self.assertRaises(FileExistsError):
+                export(baseline, root / "best.pt", root / "export")
+
     def test_refinement_starts_bit_exact_to_the_baseline_and_can_learn(self):
         native = PredictorRAE(FakeDecoder())
         model = NativeRefiner(native)
