@@ -130,7 +130,9 @@ class DecoderTests(unittest.TestCase):
                 download_file(source.as_uri(), root / "invalid", hashlib.sha256(b"other").hexdigest())
 
     def test_download_selects_latest_or_pinned_initializer_release(self):
-        for arguments, version in (([], "v0.2.0"), (["--version", "v0.1.0"], "v0.1.0")):
+        for arguments, version in (
+            ([], "v0.3.0"), (["--version", "v0.2.0"], "v0.2.0"), (["--version", "v0.1.0"], "v0.1.0"),
+        ):
             with self.subTest(version=version):
                 args = cli.parser().parse_args(["download", *arguments])
                 with patch.object(cli, "download_file", side_effect=lambda url, path, checksum: path) as downloads:

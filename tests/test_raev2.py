@@ -11,6 +11,7 @@ from safetensors.torch import save_file
 from experiments import raev2
 from experiments.export_native import export
 from experiments.extended_data import merge
+from experiments.release_native import package
 from experiments.raev2 import (
     NativeRefiner,
     PredictorRAE,
@@ -97,6 +98,49 @@ class RAEAdaptationTests(unittest.TestCase):
             self.assertEqual(file_sha256(baseline / "model.safetensors"), digest)
             with self.assertRaises(FileExistsError):
                 export(baseline, root / "best.pt", root / "export")
+
+            previous = json.loads((baseline / "config.json").read_text())
+            previous.update(
+                format="test_format", license="CC-BY-NC-4.0", release="v0.2.0"
+            )
+            (baseline / "config.json").write_text(json.dumps(previous))
+            (baseline / "MODEL-LICENSE.txt").write_text("license")
+            (root / "data.json").write_text('{"splits": {}}')
+            release = package(
+                root / "export",
+                baseline,
+                dict(data=root / "data.json"),
+                {},
+                root / "release",
+                "v0.3.0",
+                {},
+            )
+            restored, _ = load_decoder(release, "cpu")
+            torch.testing.assert_close(
+                restored(tokens, boxes), native(tokens, boxes), atol=0, rtol=0
+            )
+            pinned = json.loads((release / "pretrained.json").read_text())
+            for name, asset in pinned["files"].items():
+                self.assertEqual(file_sha256(release / name), asset["sha256"])
+                self.assertIn("/releases/download/v0.3.0/", asset["url"])
+            config = json.loads((release / "config.json").read_text())
+            self.assertEqual(
+                (config["release"], config["initializer"]), ("v0.3.0", "v0.2.0")
+            )
+            self.assertEqual(
+                config["training_manifest_sha256"],
+                file_sha256(release / "manifest.json"),
+            )
+            with self.assertRaises(ValueError):
+                package(
+                    root / "export",
+                    root / "export",
+                    {},
+                    {},
+                    root / "other",
+                    "v0.3.0",
+                    {},
+                )
 
     def test_refinement_starts_bit_exact_to_the_baseline_and_can_learn(self):
         native = PredictorRAE(FakeDecoder())

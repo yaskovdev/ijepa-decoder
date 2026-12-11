@@ -1,9 +1,10 @@
-# Native I-JEPA Predictor Decoder v0.2.0
+# Native I-JEPA Predictor Decoder v0.3.0
 
 An **unofficial research model**, not a Meta release or a reproduction of its
 unpublished RCDM decoder. The released model is the best **predictor** checkpoint,
-selected at mixed-training **EMA step 10,750**, not a target-encoder oracle.
-The v0.1.0 model remains available in its original release.
+selected at mixed-training **EMA step 30,000**, not a target-encoder oracle.
+It continues training v0.2.0 on broader data; the v0.2.0 and v0.1.0 models
+remain available in their original releases.
 
 ## Model
 
@@ -23,7 +24,57 @@ The decoder transformer, resized 14-pixel RGB head, and new input projection
 are trainable. The I-JEPA encoders/predictor and AlexNet LPIPS network are frozen.
 Inference loads no target encoder and uses no DINO, RAE, or diffusion model.
 
-## Training and Evaluation
+## v0.3 Training and Evaluation
+
+v0.3 keeps the v0.2 architecture and starts from the released v0.2 weights
+with a new optimizer. Training data adds **20,000 Caltech-256 photographs**
+to the 9,469 v0.2 Imagenette photographs, four masks each: **29,469 photographs,
+117,876 examples**. The Caltech split is deterministic (seed 84) and
+class-balanced: two validation and two independent-test photographs from each
+of 256 object categories (clutter excluded). Exact 224x224 RGB duplicates are
+excluded across all Caltech and Imagenette splits. The release `manifest.json`
+(SHA256 `5fd0aa99dfd27fa754f36ef4d2449ff37454780d40a204b65a49216800d2b79a`)
+records every split; the Caltech archive MD5 is `67b4f42ca05d46448c6bb8ecd2220f6d`.
+
+The run is 44,671 steps: batch size 16, seed 0, AdamW weight decay 0.01,
+learning rate 5e-5 with cosine decay to 1e-6, EMA decay 0.999, 50/50 mixed
+target/predictor batches, and loss raw RGB L1 + 0.5 frozen AlexNet LPIPS.
+Every 1,000 steps the EMA weights were evaluated on predictor tokens for all
+1,024 validation photographs (512 Imagenette, 512 Caltech); step 30,000 scored best.
+Training took 9,701 seconds on an Apple M3 Max with 36 GiB unified memory after
+feature caching; Caltech feature extraction took 4,771 seconds.
+
+**Independent test:** 512 Caltech-256 photographs held out before training and
+never used for checkpoint selection; one mask per photograph.
+
+| Predictor evaluation | v0.2 RGB MAE | v0.3 RGB MAE | v0.2 LPIPS | v0.3 LPIPS |
+|---|---:|---:|---:|---:|
+| **Independent Caltech test, 512** | 0.117765 | **0.108688** | 0.286973 | **0.258314** |
+| Imagenette validation, 512 | 0.120092 | **0.116821** | 0.275880 | **0.265547** |
+| Caltech validation, 512 | 0.121406 | **0.111558** | 0.290174 | **0.259954** |
+
+On the independent test, paired bootstrap intervals (2,000 resamples grouped by
+photograph) for v0.3 minus v0.2 are LPIPS -0.028659 [-0.031464, -0.025773]
+and RGB MAE -0.009077 [-0.010430, -0.007634]. Validation rows are descriptive,
+because they selected the checkpoint.
+
+Independent-test conditioning controls for v0.3:
+
+| Input to v0.3 decoder | RGB MAE | LPIPS |
+|---|---:|---:|
+| Correct predictor tokens | 0.108688 | 0.258314 |
+| Wrong-photo predictor tokens | 0.330920 | 0.649798 |
+| Shuffled predictor tokens | 0.192569 | 0.480489 |
+| Target encoder, **hidden-RGB oracle** | 0.072581 | 0.120285 |
+
+A variant with a small zero-initialized RGB refinement head was trained under
+the same budget; its independent-test difference from this simpler model was
+within noise (LPIPS -0.000205 [-0.000728, +0.000299]), so it was not released.
+An adaptation of the public RAEv2 I-JEPA decoder to predictor tokens was rejected
+after short pilots (LPIPS 0.315 versus 0.287 for v0.2 on the original 64
+validation photographs). These are single-seed results.
+
+## v0.2 Initializer Training and Evaluation
 
 The v0.2 manifest contains **9,469 distinct Imagenette 320 training photographs,
 four masks each (37,876 examples), and 512 validation photographs**. It is
@@ -92,11 +143,13 @@ decoder, matching the training representation.
 
 ## Limits and License
 
-This ten-class pilot visualizes features; it does not reveal a unique hidden
+This decoder visualizes features; it does not reveal a unique hidden
 image or provide general-purpose inpainting. Texture, colors, alignment, and
 patch seams can be inaccurate. Only patch-aligned 7x7 masks on the 224x224
-center-cropped view are supported by this release. Validation is separate from
-our decoder training, but may overlap I-JEPA/MAE ImageNet pretraining.
+center-cropped view are supported by this release. Validation and test photographs are separate
+from our decoder training, but may overlap I-JEPA/MAE ImageNet pretraining.
+Improvement on Caltech-256 and Imagenette does not guarantee every domain or
+example improves.
 
 Released decoder weights are licensed **CC-BY-NC 4.0** for noncommercial research;
 the full model license accompanies the release. Official I-JEPA code/weights

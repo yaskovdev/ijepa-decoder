@@ -155,7 +155,7 @@ def parser():
     commands = result.add_subparsers(dest="command", required=True)
     command = commands.add_parser("download", parents=[common])
     command.add_argument("--out-dir", default="artifacts/checkpoints/native")
-    command.add_argument("--version", choices=("v0.1.0", "v0.2.0"),
+    command.add_argument("--version", choices=("v0.1.0", "v0.2.0", "v0.3.0"),
                          help="Pinned model release; defaults to the latest packaged release.")
     commands.add_parser("assets", parents=[common])
     command = commands.add_parser("decode", parents=[common])
